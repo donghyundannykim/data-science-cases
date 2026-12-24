@@ -1,0 +1,5 @@
+,customers,median_days_since_order,median_orders,median_spend,came_back,later_spend,share_of_later_spend
+Best,663,15.000,7.000,2472.710,0.894,2587.363,0.610
+Loyal,964,48.000,3.000,859.280,0.655,503.649,0.173
+Occasional,710,91.000,2.000,396.715,0.482,396.894,0.100
+Lapsing,1023,175.000,1.000,201.600,0.345,324.228,0.118

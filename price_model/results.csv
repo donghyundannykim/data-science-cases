@@ -1,0 +1,9 @@
+features,model,R2_new_products,R2_random_rows,average_error_new_products,average_error_random_rows
+product details,Category average,-0.254,0.208,55.963,47.204
+product details,Gradient boosting,-0.256,0.950,50.116,11.525
+product details,Random forest,-0.170,0.940,46.921,7.336
+product details,Ridge regression,-0.325,0.368,58.024,42.377
+with competitor prices,Category average,-0.254,0.208,55.963,47.204
+with competitor prices,Gradient boosting,-0.005,0.950,41.745,10.762
+with competitor prices,Random forest,0.047,0.946,37.813,7.459
+with competitor prices,Ridge regression,-0.078,0.467,50.614,37.443

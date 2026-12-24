@@ -1,0 +1,4 @@
+model,City Hotel,Resort Hotel
+Boosted trees,0.1080,0.1061
+Boosted trees + bookings so far,0.0473,0.0454
+Same weekday last week,0.1284,0.1337
