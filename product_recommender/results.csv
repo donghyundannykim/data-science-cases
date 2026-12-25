@@ -1,5 +1,5 @@
-model,hit_rate,precision,products_shown,customers
-Random,0.1125,0.0124,2807.0000,1849.0000
-Most popular,0.3250,0.0473,63.0000,1849.0000
-Matrix factors (SVD),0.4862,0.0926,451.0000,1849.0000
-Similar products,0.4467,0.0866,925.0000,1849.0000
+model,clicked_one_of_five
+Random products,0.0180
+Bestsellers for everyone,0.2796
+Average interest of the group,0.4104
+SVD ratings averaged by group,0.4019

@@ -1,9 +1,12 @@
-features,model,R2_new_products,R2_random_rows,average_error_new_products,average_error_random_rows
-product details,Category average,-0.254,0.208,55.963,47.204
-product details,Gradient boosting,-0.256,0.950,50.116,11.525
-product details,Random forest,-0.170,0.940,46.921,7.336
-product details,Ridge regression,-0.325,0.368,58.024,42.377
-with competitor prices,Category average,-0.254,0.208,55.963,47.204
-with competitor prices,Gradient boosting,-0.005,0.950,41.745,10.762
-with competitor prices,Random forest,0.047,0.946,37.813,7.459
-with competitor prices,Ridge regression,-0.078,0.467,50.614,37.443
+model,answer in the inputs,random months,new products,"new products, relative to rivals"
+Ridge,0.0022,0.1093,0.1480,0.0836
+Linear regression,0.0000,0.1091,0.1481,0.0836
+Nearest neighbours,0.0476,0.0571,0.2592,0.0958
+CatBoost,0.0218,0.0316,0.1384,0.0964
+Gradient boosting,0.0289,0.0372,0.1304,0.0980
+XGBoost,0.0186,0.0261,0.1400,0.1041
+Random forest,0.0184,0.0227,0.1393,0.1072
+LightGBM,0.0190,0.0266,0.1430,0.1073
+Lasso,0.0015,0.1065,0.1436,0.1215
+Decision tree,0.0216,0.0264,0.1585,0.1335
+Neural network,0.0207,0.0390,0.2352,0.2033

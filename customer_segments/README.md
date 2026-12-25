@@ -1,27 +1,39 @@
 # Customer segments
 
-Groups the customers of an online gift shop by how recently, how often and how much they bought, then checks what each group did next.
+A reading app sells episodes. Which paying readers are loyal, and which are slipping away?
+
+The data is made up by `make_data.py`: weekly reading and payments for about 18,000 readers.
 
 ## Approach
 
-Each of the 3,360 customers gets a score from 1 to 4 for recency, number of orders and spend. The total puts them in one of four groups. The groups use purchases up to 8 September 2011, and the three months after that show whether they mean anything.
+Payments alone miss a reader who opens the app every day but has stopped buying, so each reader gets two scores.
+
+1. **Reading score**: how recently they read, on how many days, and how many episodes.
+2. **Paying score**: how recently they paid, how often, and how much.
+3. Each part is worth 1 to 4 points by quartile, so both scores run from 3 to 12.
+4. **K-means** groups the paying readers on the two scores. The error stops falling quickly after four groups, so there are four grades. Readers who never paid are kept as a fifth.
+5. The last three months are held back, to see whether the grades say anything about the future.
 
 ## Results
 
-| Group | Customers | Median orders | Median spend | Bought again | Share of later revenue |
-|---|---|---|---|---|---|
-| Best | 663 | 7 | £2,473 | 89% | 61% |
-| Loyal | 964 | 3 | £859 | 65% | 17% |
-| Occasional | 710 | 2 | £397 | 48% | 10% |
-| Lapsing | 1,023 | 1 | £202 | 35% | 12% |
+| Grade | Readers | Paid again | Share of later payments |
+|---|---|---|---|
+| Loyal | 855 | 81% | 54% |
+| Nearly loyal | 820 | 51% | 22% |
+| At risk | 889 | 34% | 10% |
+| Gone | 624 | 6% | 1% |
 
-![What each group did in the next three months](segments.png)
+![Reading and paying scores, and share of later payments by grade](segments.png)
 
-**I would start with the best group.** It is a fifth of the customers and three fifths of the later revenue, so losing one of them costs the most.
+The remaining 13% came from readers who had never paid before.
 
-I also tried k-means clustering, which found similar groups. The simple scores are easier to explain to a marketing team, and k-means itself preferred two groups over four.
+What I would do with each grade: thank the loyal ones with early access, offer the nearly loyal a bundle, remind those at risk about a series they left unfinished, and spend nothing on those who are gone.
 
-## Limitations
+## What I changed from my first version
 
-- The later months include the run-up to Christmas, when even lapsed customers of a gift shop come back.
-- The groups show who is likely to buy, not who would respond to an offer.
+- Reading was counted only in weeks when a reader also paid, which hid the readers I was looking for. It now counts every week.
+- The grades were never tested. They are now checked against three later months.
+
+## Limits
+
+The grades describe readers and do not prove that an offer would work. That needs a test with a group that gets no offer. The cut-off points should also be refreshed as habits change.

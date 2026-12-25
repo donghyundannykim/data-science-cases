@@ -1,5 +1,7 @@
-"""Forecast how many rooms each hotel will have occupied, up to four weeks ahead."""
+"""Forecast the rooms two hotels will have in use on each of the next 30 nights."""
 
+import itertools
+import logging
 from pathlib import Path
 
 import matplotlib
@@ -8,129 +10,164 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
-from sklearn.ensemble import HistGradientBoostingRegressor
+from catboost import CatBoostRegressor
+from joblib import Parallel, delayed
+from prophet import Prophet
+from statsmodels.stats.outliers_influence import variance_inflation_factor
+
+from make_data import DAYS, START, make_data
 
 HERE = Path(__file__).parent
-HORIZON = 28
-BLUE, GRAY = "#257de0", "#666666"
+HORIZON = 30
+NIGHTS = pd.date_range(START, periods=DAYS, name="ds")
+TUNE = pd.date_range(START + pd.Timedelta(days=365), periods=4, freq="90D")  # settings are chosen on year two
+TEST = pd.date_range(START + pd.Timedelta(days=730), periods=12, freq="30D")  # and tested on year three
+DETAILS = ["lead_time", "nights", "adults", "children", "babies", "price", "changes", "requests", "parking", "returning"]
+GRID = [
+    dict(zip(("changepoint_prior_scale", "seasonality_prior_scale", "seasonality_mode"), values))
+    for values in itertools.product([0.05, 0.1, 0.5, 1, 5, 10], [0.05, 0.1, 1, 10], ["additive", "multiplicative"])
+]
 
 
-def load() -> pd.DataFrame:
-    """One row per booking, with its dates and the day it was cancelled, if it was."""
-    data = pd.read_csv(HERE.parent / "data/hotels.csv", parse_dates=["reservation_status_date"])
-    arrival = pd.to_datetime(
-        data["arrival_date_year"].astype(str) + "-" + data["arrival_date_month"] + "-" + data["arrival_date_day_of_month"].astype(str),
-        format="%Y-%B-%d",
-    )
-    nights = data["stays_in_weekend_nights"] + data["stays_in_week_nights"]
-    bookings = pd.DataFrame(
-        {
-            "hotel": data["hotel"],
-            "arrival": arrival,
-            "departure": arrival + pd.to_timedelta(nights, unit="D"),
-            "booked": arrival - pd.to_timedelta(data["lead_time"], unit="D"),
-            "cancelled": data["reservation_status_date"].where(data["is_canceled"] == 1),
-        }
-    )
-    return bookings[nights > 0]
+# ---------- from bookings to nights ----------
 
 
-def rooms_occupied(bookings: pd.DataFrame, days: pd.DatetimeIndex) -> pd.Series:
-    """Rooms in use each night: everyone who has arrived minus everyone who has left."""
-    arrived = np.searchsorted(np.sort(bookings["arrival"]), days, side="right")
-    left = np.searchsorted(np.sort(bookings["departure"]), days, side="right")
-    return pd.Series(arrived - left, index=days, dtype=float)
+def clean(bookings: pd.DataFrame) -> pd.DataFrame:
+    """Drop rows that cannot be real: no guests, nine babies, or more cars than adults."""
+    guests = (bookings["adults"] > 0) | (bookings["children"] > 0)
+    parking = bookings["parking"] <= bookings["adults"].clip(lower=1)
+    return bookings[guests & parking & (bookings["babies"] < 8)]
 
 
-def features(origin: pd.Timestamp, bookings: pd.DataFrame, actual: pd.Series, on_books: bool) -> pd.DataFrame:
-    """What is known on the morning of `origin` about each of the next 28 nights."""
-    days = pd.date_range(origin, periods=HORIZON)
-    history = actual[: origin - pd.Timedelta(days=1)]
-    ahead = np.arange(HORIZON)
-    week_ago = days - pd.to_timedelta(7 * (ahead // 7 + 1), unit="D")
+def one_row_per_night(bookings: pd.DataFrame) -> pd.DataFrame:
+    """A three-night booking uses a room on all three nights, not only on the day of arrival."""
+    stays = bookings.loc[bookings.index.repeat(bookings["nights"])]
+    night = stays["arrival"] + pd.to_timedelta(stays.groupby(level=0).cumcount(), unit="D")
+    lead_time = (stays["arrival"] - stays["booked"]).dt.days
+    return stays.assign(ds=night, lead_time=lead_time, returning=stays["returning"].astype(int)).reset_index(drop=True)
+
+
+def daily_table(bookings: pd.DataFrame) -> pd.DataFrame:
+    """Rooms used each night, and what was already known about that night 30 days before."""
+    stays = one_row_per_night(bookings)
+    known_on = stays["ds"] - pd.Timedelta(days=HORIZON)
+    early = stays[(stays["booked"] <= known_on) & ~(stays["cancelled_on"] <= known_on)]
     table = pd.DataFrame(
         {
-            "days_ahead": ahead,
-            "weekday": days.dayofweek,
-            "season_sin": np.sin(2 * np.pi * days.dayofyear / 365.25),
-            "season_cos": np.cos(2 * np.pi * days.dayofyear / 365.25),
-            "same_weekday": history.reindex(week_ago).to_numpy(),
-            "last_7_days": history.iloc[-7:].mean(),
-            "last_28_days": history.iloc[-28:].mean(),
-        },
-        index=days,
-    )
-    if on_books:
-        # Bookings that will be cancelled later are still on the books today.
-        known = bookings[(bookings["booked"] < origin) & ~(bookings["cancelled"] < origin)]
-        table["already_booked"] = rooms_occupied(known, days)
-    return table
+            "y": stays[stays["status"] == "Checked out"].groupby("ds").size(),
+            "all_bookings": stays.groupby("ds").size(),
+            "already_booked": early.groupby("ds").size(),
+        }
+    ).join(early.groupby("ds")[DETAILS].mean())
+    table["cancelled_share"] = 1 - table["y"] / table["all_bookings"]
+    return table.reindex(NIGHTS).reset_index()
 
 
-def backtest(bookings: pd.DataFrame, origins: pd.DatetimeIndex, first_test: pd.Timestamp) -> pd.DataFrame:
-    """At each origin, train only on nights that had already happened, then forecast 28 more."""
-    days = pd.date_range(bookings["arrival"].min(), bookings["arrival"].max())
-    actual = rooms_occupied(bookings[bookings["cancelled"].isna()], days)
-    rows = []
-    for on_books in (False, True):
-        tables = {o: features(o, bookings, actual, on_books) for o in origins}
-        for origin in origins[origins >= first_test]:
-            train = pd.concat([t[t.index < origin] for o, t in tables.items() if o < origin])
-            model = HistGradientBoostingRegressor(loss="absolute_error", max_iter=120, learning_rate=0.08, min_samples_leaf=30, random_state=0)
-            model.fit(train, actual[train.index])
-            test = tables[origin]
-            name = "Boosted trees + bookings so far" if on_books else "Boosted trees"
-            forecasts = {name: model.predict(test)}
-            if not on_books:
-                forecasts["Same weekday last week"] = test["same_weekday"].to_numpy()
-            for label, values in forecasts.items():
-                rows.append(pd.DataFrame({"model": label, "origin": origin, "day": test.index, "days_ahead": test["days_ahead"].to_numpy(), "actual": actual[test.index].to_numpy(), "forecast": values}))
-    return pd.concat(rows, ignore_index=True)
+def drop_overlapping(table: pd.DataFrame, columns: list[str], limit: float = 10) -> list[str]:
+    """Remove inputs that the others already explain, one at a time (variance inflation factor)."""
+    columns = list(columns)
+    while len(columns) > 1:
+        x = table[columns].assign(constant=1.0).to_numpy()
+        factors = [variance_inflation_factor(x, i) for i in range(len(columns))]
+        if max(factors) <= limit:
+            break
+        columns.pop(int(np.argmax(factors)))
+    return columns
 
 
-def weighted_error(group: pd.DataFrame) -> float:
-    """Total miss as a share of total rooms (WAPE)."""
-    return (group["forecast"] - group["actual"]).abs().sum() / group["actual"].sum()
+# ---------- models ----------
+
+
+def prophet_forecast(table: pd.DataFrame, origin: pd.Timestamp, settings: dict, target: str = "y", extra: tuple = ()) -> np.ndarray:
+    logging.getLogger("cmdstanpy").disabled = True
+    model = Prophet(**settings, daily_seasonality=False, uncertainty_samples=0)
+    for column in extra:
+        model.add_regressor(column)
+    data = table[["ds", target, *extra]].rename(columns={target: "y"})
+    model.fit(data[data["ds"] < origin])
+    return model.predict(next_nights(data, origin).drop(columns="y"))["yhat"].to_numpy()
+
+
+def catboost_forecast(table: pd.DataFrame, origin: pd.Timestamp, extra: tuple) -> np.ndarray:
+    """Past values are taken at least 30 nights back, so nothing from the forecast period leaks in."""
+    x = table[list(extra)].assign(weekday=table["ds"].dt.day_of_week, month=table["ds"].dt.month, week=table["ds"].dt.day_of_year // 7)
+    for lag in (35, 91, 364):
+        x[f"lag_{lag}"] = table["y"].shift(lag)
+    for window in (7, 30, 90):
+        x[f"mean_{window}"] = table["y"].shift(HORIZON).rolling(window).mean()
+    train = (table["ds"] < origin) & x["mean_90"].notna()
+    model = CatBoostRegressor(depth=3, iterations=200, learning_rate=0.1, verbose=0, thread_count=1, random_seed=0, allow_writing_files=False)
+    model.fit(x[train], table.loc[train, "y"])
+    return model.predict(next_nights(x.assign(ds=table["ds"]), origin).drop(columns="ds"))
+
+
+def next_nights(table: pd.DataFrame, origin: pd.Timestamp) -> pd.DataFrame:
+    return table[(table["ds"] >= origin) & (table["ds"] < origin + pd.Timedelta(days=HORIZON))]
+
+
+def average_miss(actual: np.ndarray, forecast: np.ndarray) -> float:
+    """Mean absolute percentage error (MAPE)."""
+    return float(np.mean(np.abs(forecast - actual) / actual))
+
+
+def tune(table: pd.DataFrame, target: str = "y", extra: tuple = ()) -> dict:
+    def trial(settings: dict, origin: pd.Timestamp) -> float:
+        return average_miss(next_nights(table, origin)[target].to_numpy(), prophet_forecast(table, origin, settings, target, extra))
+
+    jobs = [(settings, origin) for settings in GRID for origin in TUNE]
+    misses = Parallel(n_jobs=-1)(delayed(trial)(*job) for job in jobs)
+    return GRID[int(np.reshape(misses, (len(GRID), len(TUNE))).mean(axis=1).argmin())]
+
+
+# ---------- the comparison ----------
+
+
+def backtest(hotel: str, table: pd.DataFrame) -> pd.DataFrame:
+    known = tuple(drop_overlapping(table[table["ds"] < TEST[0]].dropna(), ["already_booked", *DETAILS]))
+    table[list(known)] = table[list(known)].ffill().bfill()
+    best = {"stays": tune(table), "all": tune(table, "all_bookings"), "cancelled": tune(table, "cancelled_share"), "known": tune(table, extra=known)}
+    print(f"{hotel}: extra inputs {known}\n  settings {best}")
+
+    def one_origin(origin: pd.Timestamp) -> pd.DataFrame:
+        test = next_nights(table, origin)
+        rooms = prophet_forecast(table, origin, best["all"], "all_bookings")
+        cancelled = prophet_forecast(table, origin, best["cancelled"], "cancelled_share")
+        forecasts = {
+            "Same weekday five weeks ago": table["y"].shift(35)[test.index].to_numpy(),
+            "Prophet on completed stays": prophet_forecast(table, origin, best["stays"]),
+            "Prophet on all bookings, less cancellations": rooms * (1 - cancelled),
+            "CatBoost with early bookings": catboost_forecast(table, origin, known),
+            "Prophet with early bookings": prophet_forecast(table, origin, best["known"], extra=known),
+        }
+        return pd.DataFrame({"hotel": hotel, "origin": origin, "ds": test["ds"], "actual": test["y"], **forecasts})
+
+    return pd.concat(Parallel(n_jobs=-1)(delayed(one_origin)(origin) for origin in TEST))
 
 
 def chart(results: pd.DataFrame) -> None:
-    order = ["Same weekday last week", "Boosted trees", "Boosted trees + bookings so far"]
-    styles = {order[0]: ("#c4c4c4", 2), order[1]: ("#84b9f3", 2), order[2]: (BLUE, 2.5)}
-    fig, axes = plt.subplots(1, 2, figsize=(10, 3.8), sharey=True)
-    for ax, (hotel, data) in zip(axes, results.groupby("hotel")):
-        week = data["days_ahead"] // 7 + 1
-        error = data.groupby(["model", week]).apply(weighted_error, include_groups=False).unstack("model")[order]
-        for name in order:
-            colour, width = styles[name]
-            ax.plot(error.index, error[name] * 100, color=colour, lw=width, marker="o", ms=6, label=name)
-        ax.set_title(hotel, loc="left", fontsize=11, color="#191919")
-        ax.set_xticks(range(1, 5), [f"Week {w}" for w in range(1, 5)])
-        ax.yaxis.set_major_formatter("{x:.0f}%")
+    lines = {"actual": ("#191919", 1.3, "Actual"), "Prophet on completed stays": ("#9a9a9a", 1.8, "Prophet"), "Prophet with early bookings": ("#257de0", 2, "Prophet with early bookings")}
+    fig, axes = plt.subplots(2, 1, figsize=(10, 5.2), sharex=True)
+    for ax, (hotel, data) in zip(axes, results.groupby("hotel", sort=False)):
+        for column, (colour, width, label) in lines.items():
+            ax.plot(data["ds"], data[column], color=colour, lw=width, label=label, zorder=3 if column == "actual" else 2)
+        ax.set_title(f"{hotel}: rooms in use", loc="left", fontsize=11, color="#191919")
         ax.grid(axis="y", color="#e6e6e6", lw=0.8)
         ax.spines[:].set_visible(False)
-        ax.tick_params(length=0, colors=GRAY)
+        ax.tick_params(length=0, colors="#666666")
         ax.set_ylim(0)
-    axes[0].set_ylabel("Average miss", color=GRAY)
-    fig.tight_layout(w_pad=2)
-    fig.legend(*axes[0].get_legend_handles_labels(), frameon=False, fontsize=9.5, ncols=3, loc="lower left", bbox_to_anchor=(0.03, 1.0), labelcolor="#191919")
-    fig.savefig(HERE / "forecast_error.png", dpi=160, bbox_inches="tight")
+    axes[1].xaxis.set_major_formatter(matplotlib.dates.DateFormatter("%b %Y"))
+    fig.tight_layout()
+    fig.legend(*axes[0].get_legend_handles_labels(), frameon=False, ncols=3, loc="lower left", bbox_to_anchor=(0.03, 1.0), labelcolor="#191919")
+    fig.savefig(HERE / "forecasts.png", dpi=160, bbox_inches="tight")
 
 
 def main() -> None:
-    bookings = load()
-    results = []
-    for hotel, data in bookings.groupby("hotel"):
-        start = data["arrival"].min() + pd.Timedelta(days=35)
-        last = data["arrival"].max() - pd.Timedelta(days=HORIZON)
-        # The first month is dropped: guests who arrived before the data starts are missing.
-        origins = pd.date_range(start, last, freq="7D")
-        results.append(backtest(data, origins, pd.Timestamp("2016-09-01")).assign(hotel=hotel))
-    results = pd.concat(results, ignore_index=True)
-    results.to_csv(HERE / "forecasts.csv", index=False, float_format="%.1f")
-    print("forecast dates per hotel:", results.groupby("hotel")["origin"].nunique().to_dict())
-    table = results.groupby(["hotel", "model"]).apply(weighted_error, include_groups=False).unstack("hotel")
+    bookings = clean(make_data())
+    results = pd.concat(backtest(hotel, daily_table(data)) for hotel, data in bookings.groupby("hotel", sort=False))
+    models = results.columns.drop(["hotel", "origin", "ds", "actual"])
+    table = pd.DataFrame({hotel: {m: average_miss(d["actual"], d[m]) for m in models} for hotel, d in results.groupby("hotel", sort=False)})
     print(table.round(3).to_string())
-    table.to_csv(HERE / "results.csv", float_format="%.4f")
+    table.rename_axis("model").to_csv(HERE / "results.csv", float_format="%.4f")
     chart(results)
 
 

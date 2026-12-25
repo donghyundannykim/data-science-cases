@@ -1,0 +1,6 @@
+model,version,accuracy,auc,log_loss,log_loss_uncorrected
+Say no to everyone,,0.9908,0.5000,0.0524,
+LightGBM,as is,0.9908,0.7144,0.0495,0.5436
+XGBoost,as is,0.9908,0.7138,0.0496,0.5433
+Random forest,scaled 0 to 1,0.9908,0.7146,0.0497,0.5495
+Logistic regression,scaled 0 to 1,0.9908,0.6922,0.0504,0.5720

@@ -1,4 +1,6 @@
-model,City Hotel,Resort Hotel
-Boosted trees,0.1080,0.1061
-Boosted trees + bookings so far,0.0473,0.0454
-Same weekday last week,0.1284,0.1337
+model,City hotel,Beach hotel
+Same weekday five weeks ago,0.1884,0.2963
+Prophet on completed stays,0.1815,0.2372
+"Prophet on all bookings, less cancellations",0.2113,0.2395
+CatBoost with early bookings,0.0749,0.1145
+Prophet with early bookings,0.0711,0.1210

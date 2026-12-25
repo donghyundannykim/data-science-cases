@@ -1,33 +1,39 @@
 # Product recommender
 
-Recommends ten products to each customer of an online gift shop, using only what they and others bought before.
+A shop knows only the age range and gender of a new user. Which five products should it show first?
+
+The data is made up by `make_data.py`: 12,000 users, 900 products and five weeks of clicks and purchases. About one in eight users did not share their age and gender.
 
 ## Approach
 
-The models learn from purchases up to 8 September 2011 and are tested on the three months after that. Products a customer had already bought are removed from both the recommendations and the test, because suggesting a repeat purchase is too easy.
-
-- **Similar products** scores a product by how often its buyers also bought what this customer has.
-- **Matrix factors** compresses the purchase history into 30 underlying tastes with a truncated SVD.
+1. **Look at the path to a purchase**: clicks before and after buying, days from first click to purchase, and spending by category and gender.
+2. **One interest score**: clicks + 5 × purchases. Only 3.6% of user and product pairs end in a purchase, too few to learn from alone.
+3. **SVD** fills in a rating for products a user has not seen.
+4. **New users** get the five products with the highest average rating among users of the same age range and gender. Users who did not share theirs form their own group.
+5. **Test on the last week**: 1,055 users who were not there before. The size of the SVD was chosen on the week before that.
 
 ## Results
 
-For 1,849 customers who bought something new:
+| Five products picked by | New users who clicked at least one |
+|---|---|
+| Random | 2% |
+| Bestsellers | 28% |
+| **SVD ratings averaged by group** | **40%** |
+| Average interest of the group, without SVD | 41% |
 
-| Model | At least one right in the top 10 | Share of the 10 that were right | Different products shown |
-|---|---|---|---|
-| Random | 11% | 1.2% | 2,807 |
-| Most popular | 33% | 4.7% | 63 |
-| Similar products | 45% | 8.7% | 925 |
-| **Matrix factors** | **49%** | **9.3%** | 451 |
+![Share of new users who clicked a recommendation](hit_rate.png)
 
-Matrix factors was the most accurate. Similar products came close and showed twice as many different products, which may suit a shop that wants to sell more of its range.
+Knowing the group is what helps. SVD adds nothing here, because averaging over a group already smooths out the noise. For new users I would ship the simple average, and keep SVD for returning users with their own history.
 
-## What I learned
+Other things the clicks show:
 
-Bestsellers and random picks are the numbers that make the others mean something. A first version of this project had no such test, and I could not have told a working recommender from a broken one.
+- People click about twice before buying, and half buy within 1.1 days, so a reminder should go out quickly.
+- Expensive categories get fewer purchases per click but bring in more money per user.
 
-## Limitations
+## What I changed from my first version
 
-- Many customers are wholesalers, whose habits differ from those of ordinary shoppers.
-- New customers have no history, so they would need the bestseller list.
-- A purchase after the cutoff may have happened without the recommendation. Only a live test would show the extra sales.
+A mistake in my first version meant that the final list was random products. I missed it because I had nothing to compare it with, so this one is measured against random picks and bestsellers.
+
+## Limits
+
+People can only click what they were shown, so the log favours products that were already popular. A live test would settle it.

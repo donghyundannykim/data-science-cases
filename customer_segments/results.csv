@@ -1,0 +1,5 @@
+grade,readers,reading_score,paying_score,read_again,paid_again,share_of_later_payments
+Loyal,855,11.102,10.959,0.830,0.813,0.539
+Nearly loyal,820,8.384,8.465,0.567,0.511,0.224
+At risk,889,5.933,6.001,0.411,0.337,0.104
+Gone,624,3.636,3.715,0.106,0.056,0.007

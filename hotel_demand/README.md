@@ -1,29 +1,38 @@
 # Hotel demand
 
-Forecasts how many rooms two hotels in Portugal will have occupied on each of the next 28 nights.
+How many rooms will each of two hotels have in use on each of the next 30 nights?
+
+The data is made up by `make_data.py`: about 74,000 bookings over three years for a city hotel and a beach hotel, including cancellations and no-shows.
 
 ## Approach
 
-1. **Turn bookings into occupied rooms.** A booking counts for every night of the stay, not only the arrival day.
-2. **Use what is known on the day.** The model sees the season, the weekday, recent occupancy and the rooms already booked for each night. Bookings that are cancelled later still count as booked, because nobody would know yet.
-3. **Test it as it would be used.** Every week from September 2016 the model is retrained on past nights only, then forecasts the next 28. That gives 48 forecasts per hotel.
+1. **Clean**: remove bookings that cannot be real, such as no guests or more cars than adults.
+2. **Count nights, not arrivals.** A three-night booking uses a room on all three nights.
+3. **One model per hotel**, because their seasons differ.
+4. **Compare two ways to handle cancellations**: forecast completed stays directly, or forecast all bookings and multiply by one minus the forecast cancellation rate.
+5. **Add what is already known.** Thirty days ahead, many guests have booked. Prophet and CatBoost get the number of those bookings and their average details, after a check for inputs that overlap too much (variance inflation factor above 10).
+6. **Tune on year two, test on year three**: 48 Prophet settings on four periods, then 12 test periods of 30 nights.
 
 ## Results
 
-The miss is the total error as a share of all occupied rooms.
+Average miss (MAPE) on year three:
 
-| Forecast | City hotel | Resort hotel |
+| Model | City hotel | Beach hotel |
 |---|---|---|
-| Same weekday last week | 12.8% | 13.4% |
-| Boosted trees, past occupancy only | 10.8% | 10.6% |
-| **Boosted trees with bookings so far** | **4.7%** | **4.5%** |
+| Same weekday five weeks ago | 18.8% | 29.6% |
+| Prophet on completed stays | 18.1% | 23.7% |
+| Prophet on all bookings, less cancellations | 21.1% | 23.9% |
+| CatBoost with early bookings | 7.5% | **11.4%** |
+| Prophet with early bookings | **7.1%** | 12.1% |
 
-![Forecast error by week ahead](forecast_error.png)
+![Actual and forecast rooms in use](forecasts.png)
 
-**The bookings already made matter more than the model.** Swapping last week's numbers for a trained model cut the miss by about a fifth. Adding the rooms already booked more than halved what was left.
+Early bookings matter far more than the choice of model. Splitting out cancellations did not help, because two forecasts bring two errors.
 
-## Limitations
+## What I changed from my first version
 
-- The data covers two years, so each season is seen only once or twice.
-- The data records how long guests stayed, which can differ from what they first booked. That makes the "bookings so far" input slightly better than it would be in practice.
-- Neither hotel's room count is known, so the forecast is not capped at a full house.
+My first model also used booking details, but it read them from the nights it was forecasting. Nobody has those a month ahead. Now it sees only bookings that were made, and not yet cancelled, 30 days before each night.
+
+## Limits
+
+Every night is forecast from the bookings known 30 days before it, although nearer nights already have more. Using those would help the first weeks. The made-up hotels have no holidays, events or room limit, all of which a real forecast needs.

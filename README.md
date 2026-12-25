@@ -1,26 +1,23 @@
 # Data science cases
 
-Four short business problems, each solved with one script on public data. I worked on similar problems in 2024 with data I cannot share, so in December 2026 I rebuilt them on public datasets and tested them more carefully.
+Six business problems, each solved with one script. I first worked on problems like these in 2024 with data I cannot share. In December 2026 I rebuilt them on made-up data, kept my original approach, and fixed the mistakes I found in it.
 
-| Case | Question | Result |
-|---|---|---|
-| [Hotel demand](hotel_demand) | How many rooms will be occupied over the next four weeks? | 5% average miss, against 13% for repeating last week |
-| [Product recommender](product_recommender) | Which new products will a customer buy next? | A right pick in the top 10 for 49% of customers, against 33% for bestsellers |
-| [Customer segments](customer_segments) | Which customers are worth keeping close? | One in five customers brought in 61% of the next three months' revenue |
-| [Price model](price_model) | Can a model price a product from its details? | No. A score of 0.95 fell to about zero on products it had never seen |
+**All data here is made up.** Each folder has a `make_data.py` that creates it, so nothing needs downloading. The results show whether a method works, and say nothing about a real company.
 
-Every case is tested on data the model could not have seen at the time, such as later months or unseen products.
+| Case | Question | My approach | Result |
+|---|---|---|---|
+| [Marketing channels](marketing_channels) | Which of two channels brings better members? | One main metric, one backup, one safety check, then ask what drives the gap | Channel B earns $1.54 more profit per member, and stays ahead until a new member costs $22.54 |
+| [Customer segments](customer_segments) | Which paying readers deserve attention? | A reading score and a paying score, grouped into four grades | The top grade made 54% of the next three months' payments |
+| [Hotel demand](hotel_demand) | How many rooms will be in use over the next 30 nights? | Prophet per hotel, fed with bookings already made | 7% and 12% average miss, down from 18% and 24% |
+| [Product recommender](product_recommender) | What do you show a user you know only by age and gender? | Clicks and purchases in one score, SVD, then an average per group | 40% clicked one of five picks, against 28% for bestsellers |
+| [Price model](price_model) | What should a new product cost? | Compare with rivals, drop overlapping inputs, race 11 models | 8% average miss, against 11.5% for copying rivals |
+| [Ad clicks](ad_clicks) | Which ads get clicked when one in a hundred does? | Drop most non-clicks, prepare the data four ways, tune four models | Ranks clicks well (AUC 0.71), while accuracy shows nothing |
 
 ## Run it
 
 ```bash
 pip install -r requirements.txt
+python marketing_channels/channels.py
 ```
 
-Download the data into `data/` under these names, then run the script in each folder:
-
-| File | Source |
-|---|---|
-| `hotels.csv` | [Hotel booking demand](https://github.com/rfordatascience/tidytuesday/tree/master/data/2020/2020-02-11), from Antonio, Almeida and Nunes (2019) |
-| `online_retail.csv` | [Online Retail](https://archive.ics.uci.edu/dataset/352/online+retail) from UCI, saved as CSV |
-| `retail_price.csv` | [Retail price optimization](https://www.kaggle.com/datasets/suddharshan/retail-price-optimization) from Kaggle |
+The other scripts work the same way. Each takes from two seconds to a minute.

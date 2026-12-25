@@ -1,0 +1,4 @@
+metric,role,A,B,difference,low,high,p
+profit,primary,2.9448,4.4882,1.5434,1.3297,1.7570,0.0000
+revenue,secondary,14.9448,25.4882,10.5434,10.3297,10.7570,0.0000
+visits,guardrail,11.9120,13.0343,1.1223,0.9874,1.2572,0.0000
